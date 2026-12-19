@@ -130,7 +130,7 @@ public class GenericDateUtil {
 		private static final int HOURS_PER_DAY = 24;
 		private static final int SECONDS_PER_DAY = (HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE);
 		private static final long DAY_MILLISECONDS = SECONDS_PER_DAY * 1000L;
-		private boolean lenient = true;
+		private boolean lenient = false;
 		
 		DateParser() {
 			datePatternList = new ArrayList<String>();
@@ -177,6 +177,7 @@ public class GenericDateUtil {
 			timePatternList.add(" mm'm'ss's'");
 			timePatternList.add("'T'HH:mm:ss.SSSZ");
 			timePatternList.add("'T'HH:mm:ss.SSS");
+			timePatternList.add("'T'HH:mm:ss");
 			timePatternList.add(" hh:mm:ss aaa");
 			timePatternList.add(" HH:mm:ss.SSS");
 			timePatternList.add(" HH:mm:ss");
@@ -188,12 +189,14 @@ public class GenericDateUtil {
 		private Date parseDate(String text, Locale locale, String ... userPattern) throws ParseException {
 			if (text != null && text.trim().isEmpty() == false) {
 				Date dateValue = null;
+				// work on a copy, otherwise the pattern of one column would influence the other columns
+				List<String> patterns = new ArrayList<String>(datePatternList);
 				if (userPattern != null) {
 					for (int i = userPattern.length - 1; i >= 0; i--) {
-						if (datePatternList.contains(userPattern[i])) {
-							datePatternList.remove(userPattern[i]);
+						if (userPattern[i] != null) {
+							patterns.remove(userPattern[i]);
+							patterns.add(0, userPattern[i]);
 						}
-						datePatternList.add(0, userPattern[i]);
 					}
 				}
 				if (locale == null) {
@@ -201,11 +204,15 @@ public class GenericDateUtil {
 				}
 				SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", locale);
 				sdf.setLenient(lenient);
-				for (String pattern : datePatternList) {
+				for (String pattern : patterns) {
 					if (pattern != null) {
 						sdf.applyPattern(pattern.trim());
 						try {
 							dateValue = sdf.parse(text);
+							if (pattern.contains("yyyy") && isTwoDigitYear(dateValue, text)) {
+								// 25.12.24 does not mean the year 24, a following pattern with yy fits
+								continue;
+							}
 							// if we continue here the pattern fits
 							// now we know the date is correct, lets try the time part:
 							if (text.length() - pattern.length() >= 6) {
@@ -234,6 +241,14 @@ public class GenericDateUtil {
 			} else {
 				return null;
 			}
+		}
+
+		private boolean isTwoDigitYear(Date date, String text) {
+			Calendar cal = Calendar.getInstance();
+			cal.setTime(date);
+			int year = cal.get(Calendar.YEAR);
+			// 0001-01-01 is a valid date
+			return year < 100 && text.contains(String.format("%04d", year)) == false;
 		}
 
 		private Date parseDuration(String text, String ... userPattern) throws ParseException {
