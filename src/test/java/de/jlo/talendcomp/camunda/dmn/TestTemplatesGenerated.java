@@ -2,6 +2,8 @@ package de.jlo.talendcomp.camunda.dmn;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -39,8 +41,12 @@ public class TestTemplatesGenerated {
 	/**
 	 * Compiles the job for the given type of the output column surcharge
 	 */
-	@SuppressWarnings("unchecked")
 	private static BiFunction<Object[], Map<String, Object>, List<Object[]>> createJob(String outputType, boolean nullable) throws Exception {
+		return createJob(outputType, nullable, "RESOURCE", "/collect_sum_example.dmn", "surcharge");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static BiFunction<Object[], Map<String, Object>, List<Object[]>> createJob(String outputType, boolean nullable, String dmnSource, String path, String decisionKey) throws Exception {
 		JetComponent component = JetComponent.load(Paths.get("src/main/components/tCamundaDMN"));
 		FakeMetadataTable input = new FakeMetadataTable("input")
 				.addColumn("product", "id_String", true)
@@ -52,9 +58,9 @@ public class TestTemplatesGenerated {
 		FakeNode source = process.addNode(new FakeNode("tFixedFlowInput_1", "tFixedFlowInput")).setSchema(input);
 		FakeNode node = process.addNode(component.createNode("tCamundaDMN_1"));
 		node.setSchema(output);
-		node.setParam("DMN_SOURCE", "RESOURCE");
-		node.setParam("RESOURCE_NAME", "\"/collect_sum_example.dmn\"");
-		node.setParam("DECISION_KEY", "\"surcharge\"");
+		node.setParam("DMN_SOURCE", dmnSource);
+		node.setParam("RESOURCE".equals(dmnSource) ? "RESOURCE_NAME" : "FILE_PATH", "\"" + path + "\"");
+		node.setParam("DECISION_KEY", "\"" + decisionKey + "\"");
 		node.setSchemaTableValue("COLUMN_CONFIG", "surcharge", "USE_AS_OUTPUT", "true");
 		FakeNode target = process.addNode(new FakeNode("tLogRow_1", "tLogRow")).setSchema(output.copy("tLogRow_1"));
 		FakeConnection.connect(source, node, "row1");
@@ -87,6 +93,21 @@ public class TestTemplatesGenerated {
 		assertArrayEquals(new Object[] {"Product1", 10}, rows.get(0));
 		assertArrayEquals(new Object[] {"Product1", 250}, rows.get(1));
 		assertEquals(2, globalMap.get("tCamundaDMN_1_NB_LINE"));
+	}
+
+	private static void assertLoadFails(String source, String path, String decisionKey, String expectedMessage) throws Exception {
+		Map<String, Object> globalMap = new HashMap<>();
+		BiFunction<Object[], Map<String, Object>, List<Object[]>> job = createJob("id_Integer", true, source, path, decisionKey);
+		assertThrows(RuntimeException.class, () -> job.apply(new Object[] {"Product1", "1", "4307", 2000}, globalMap));
+		String message = (String) globalMap.get("tCamundaDMN_1_ERROR_MESSAGE");
+		assertTrue("ERROR_MESSAGE: " + message, message != null && message.contains(expectedMessage));
+	}
+
+	@Test
+	public void testErrorMessageIfLoadFails() throws Exception {
+		assertLoadFails("FILE", "/not/existing.dmn", "surcharge", "does not exist or cannot be read");
+		assertLoadFails("RESOURCE", "/not_existing.dmn", "surcharge", "not available");
+		assertLoadFails("RESOURCE", "/collect_sum_example.dmn", "wrong_key", "Unable to find decision with id 'wrong_key'");
 	}
 
 	@Test

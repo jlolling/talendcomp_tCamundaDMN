@@ -41,7 +41,7 @@ mvn clean install       # test, assemble the component into target/components
 * Bug fix: decisions without any input column can be evaluated.
 * Output columns of the types Byte, Character and Object are supported.
 * *Cache parsed decision*: a changed DMN file is detected and parsed again.
-* Return value `ERROR_MESSAGE` is available in the Studio.
+* Return value `ERROR_MESSAGE` is available in the Studio and is now also set if the decision cannot be loaded.
 
 ### 1.6
 * Camunda DMN engine updated from 7.15.0 to 7.24.0. Java 11 is now required.

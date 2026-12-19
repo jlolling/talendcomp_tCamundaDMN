@@ -198,7 +198,7 @@ A text is read with the date pattern of the column. If it does not fit, a list o
 |---|---|---|---|
 | `NB_LINE` | Integer | after | Number of rows written to the output flow. 0 without output flow. |
 | `COUNT_CURRENT_DECISION_RESULT_RECORDS` | Integer | flow | Number of results of the decision for the current row. 0 if there is no result, also if an output row is provided anyway. |
-| `ERROR_MESSAGE` | String | after | The message if the check of the output columns, the evaluation or the conversion of a result failed. It is not set if the decision cannot be loaded. |
+| `ERROR_MESSAGE` | String | after | The message if loading the decision, the check of the output columns, the evaluation or the conversion of a result failed. |
 
 Read them with `((Integer) globalMap.get("tCamundaDMN_1_NB_LINE"))`.
 
