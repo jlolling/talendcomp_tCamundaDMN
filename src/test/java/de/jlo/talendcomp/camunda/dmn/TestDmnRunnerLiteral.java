@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import java.io.File;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -47,6 +48,16 @@ public class TestDmnRunnerLiteral {
 			runner.evaluate();
 			assertTrue(runner.next());
 			assertEquals("2024-12-25 10:15", sdf.format(runner.getOutputValueAsDate("out", false, "yyyy-MM-dd")));
+		}
+	}
+
+	@Test
+	public void testDateTextWithTimeZone() throws Exception {
+		for (String typeRef : new String[] {null, "string", "date"}) {
+			DmnRunner runner = load("\"2024-12-25T15:15:30+05:00\"", typeRef);
+			runner.evaluate();
+			assertTrue(runner.next());
+			assertEquals(Instant.parse("2024-12-25T10:15:30Z"), runner.getOutputValueAsDate("out", false, "yyyy-MM-dd").toInstant());
 		}
 	}
 

@@ -6,10 +6,12 @@ import static org.junit.Assert.assertThrows;
 
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.util.Date;
+import java.util.TimeZone;
 
 import org.junit.Test;
 
@@ -103,6 +105,44 @@ public class TestTypeUtil {
 		assertEquals("2024-12-25 14:30:00", parseDate("2024-12-25 02:30 PM", null));
 		// a duration is still minutes and seconds
 		assertEquals(750000L, GenericDateUtil.parseDuration("12:30").getTime());
+	}
+
+	private void assertInstant(String expected, String text, String pattern) throws Exception {
+		assertEquals(text + " pattern: " + pattern, Instant.parse(expected), util.convertToDate(text, pattern, null).toInstant());
+	}
+
+	@Test
+	public void testStringToDateWithTimeZone() throws Exception {
+		TimeZone defaultZone = TimeZone.getDefault();
+		try {
+			for (String zone : new String[] {"Europe/Berlin", "UTC", "America/New_York"}) {
+				TimeZone.setDefault(TimeZone.getTimeZone(zone));
+				TestTypeUtil t = new TestTypeUtil();
+				String utc = "2024-12-25T10:15:30Z";
+				t.assertInstant(utc, "2024-12-25T10:15:30Z", null);
+				t.assertInstant(utc, "2024-12-25T10:15:30Z", "yyyy-MM-dd");
+				t.assertInstant(utc, "2024-12-25T10:15:30Z", "yyyy-MM-dd'T'HH:mm:ss");
+				t.assertInstant(utc, "2024-12-25T10:15:30Z", "yyyy-MM-dd'T'HH:mm:ss'Z'");
+				t.assertInstant(utc, "2024-12-25T15:15:30+05:00", "yyyy-MM-dd'T'HH:mm:ssXXX");
+				t.assertInstant(utc, "2024-12-25T15:15:30+05:00", null);
+				t.assertInstant(utc, "2024-12-25T05:15:30-0500", null);
+				t.assertInstant(utc, "2024-12-25T15:15:30+05", null);
+				t.assertInstant(utc, "2024-12-25T11:15:30+01:00[Europe/Berlin]", null);
+				t.assertInstant(utc, "2024-12-25T11:15:30@Europe/Berlin", null);
+				t.assertInstant(utc, "2024-12-25 10:15:30 UTC", null);
+				t.assertInstant(utc, "25.12.2024 15:15:30 +05:00", "dd.MM.yyyy");
+				t.assertInstant("2024-12-25T10:15:30.500Z", "2024-12-25T10:15:30.5Z", null);
+				t.assertInstant("2024-12-25T10:15:30.123Z", "2024-12-25T10:15:30.123456789Z", null);
+				t.assertInstant("2024-12-25T10:15:00Z", "2024-12-25T10:15Z", null);
+				t.assertInstant("2024-12-24T23:00:00Z", "2024-12-25T00:00:00+01:00", null);
+				// without time zone it is still the local time
+				assertEquals("2024-12-25 10:15:30", t.parseDate("2024-12-25T10:15:30", null));
+			}
+			assertThrows(Exception.class, () -> util.convertToDate("2024-12-25T10:15:30+25:00", null, null));
+			assertThrows(Exception.class, () -> util.convertToDate("2024-12-25T10:15:30@Europe/Nowhere", null, null));
+		} finally {
+			TimeZone.setDefault(defaultZone);
+		}
 	}
 
 	@Test

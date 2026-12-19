@@ -17,11 +17,16 @@ package de.jlo.talendcomp.camunda.dmn;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.time.DateTimeException;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Utility class to parse a String into a Date 
@@ -32,6 +37,10 @@ import java.util.Locale;
  */
 public class GenericDateUtil {
 	
+	// a time followed by Z, UTC, GMT, an offset like +01:00, +0100, +01 (optional with [Europe/Berlin]) or @Europe/Berlin
+	private static final Pattern TIME_ZONE_PATTERN = Pattern.compile(
+			"^(.*\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?: [AaPp][Mm])?)\\s?(Z|UTC|GMT|[+-]\\d{2}(?::?\\d{2})?|@[A-Za-z0-9_/+-]+)(?:\\[[^\\]]+\\])?$");
+	private static final Pattern FRACTION_PATTERN = Pattern.compile("(:\\d{2}\\.)(\\d+)");
 	private static ThreadLocal<DateParser> threadLocal = new ThreadLocal<DateParser>();
 	public static final long ZERO_TIME = -62170160400000l;
 	
@@ -109,6 +118,15 @@ public class GenericDateUtil {
      */
 	public static Date parseDate(String source, Locale locale, String ...suggestedPattern) throws ParseException {
 		return getDateParser().parseDate(source, locale, suggestedPattern);
+	}
+
+	/**
+	 * Checks if the text ends with a time and a time zone
+	 * @param text date as text
+	 * @return true if there is a time zone
+	 */
+	public static boolean hasTimeZone(String text) {
+		return text != null && TIME_ZONE_PATTERN.matcher(text.trim()).matches();
 	}
 
 	public static DateParser getDateParser() {
@@ -213,9 +231,33 @@ public class GenericDateUtil {
 				}
 				SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", locale);
 				sdf.setLenient(lenient);
+				text = normalizeFraction(text.trim());
+				TimeZone timeZone = TimeZone.getDefault();
+				Matcher zoneMatcher = TIME_ZONE_PATTERN.matcher(text);
+				if (zoneMatcher.matches()) {
+					// a given pattern which reads the time zone itself needs the whole text
+					if (userPattern != null) {
+						for (String pattern : userPattern) {
+							if (pattern != null && pattern.replaceAll("'[^']*'", "").matches(".*[XZz].*")) {
+								sdf.applyPattern(pattern.trim());
+								try {
+									return sdf.parse(text);
+								} catch (ParseException e) {
+									// the pattern obviously does not work
+								}
+							}
+						}
+					}
+					// all other patterns get the text without the time zone
+					timeZone = getTimeZone(zoneMatcher.group(2));
+					text = zoneMatcher.group(1);
+					// a literal Z in the pattern is already consumed
+					patterns.replaceAll(p -> p.trim().endsWith("'Z'") ? p.trim().substring(0, p.trim().length() - 3) : p);
+				}
 				for (String pattern : patterns) {
 					if (pattern != null) {
 						sdf.applyPattern(pattern.trim());
+						sdf.setTimeZone(timeZone); // parsing can change the time zone
 						try {
 							dateValue = sdf.parse(text);
 							if (pattern.contains("yyyy") && isTwoDigitYear(dateValue, text)) {
@@ -229,6 +271,7 @@ public class GenericDateUtil {
 								for (String timepattern : dateTimePatternList) {
 									String dateTimePattern = pattern + timepattern;
 									sdf.applyPattern(dateTimePattern);
+									sdf.setTimeZone(timeZone);
 									try {
 										dateValue = sdf.parse(text);
 										// we got it
@@ -249,6 +292,21 @@ public class GenericDateUtil {
 				throw new ParseException("The value: " + text + " could not be parsed to a Date.", 0);
 			} else {
 				return null;
+			}
+		}
+
+		/**
+		 * SimpleDateFormat reads the fraction as number of milliseconds: .5 would be 5 ms
+		 */
+		private String normalizeFraction(String text) {
+			return FRACTION_PATTERN.matcher(text).replaceAll(m -> m.group(1) + (m.group(2) + "00").substring(0, 3));
+		}
+
+		private TimeZone getTimeZone(String zone) throws ParseException {
+			try {
+				return TimeZone.getTimeZone(ZoneId.of(zone.startsWith("@") ? zone.substring(1) : zone));
+			} catch (DateTimeException e) {
+				throw new ParseException("Invalid time zone: " + zone, 0);
 			}
 		}
 

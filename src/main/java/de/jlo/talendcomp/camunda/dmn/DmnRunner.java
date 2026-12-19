@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.text.ParseException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Date;
@@ -108,6 +109,13 @@ public class DmnRunner {
 			public TypedValue transform(Object value) throws IllegalArgumentException {
 				if (value instanceof LocalDate) {
 					value = ((LocalDate) value).atStartOfDay();
+				} else if (value instanceof String && GenericDateUtil.hasTimeZone((String) value)) {
+					// Camunda ignores the time zone in texts
+					try {
+						value = GenericDateUtil.parseDate((String) value);
+					} catch (ParseException e) {
+						throw new IllegalArgumentException(e.getMessage(), e);
+					}
 				}
 				return super.transform(value);
 			}
