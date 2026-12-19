@@ -1,29 +1,47 @@
-# Talend Component to evaluate DMN rules inside a Talend job
-The underlaying API is Camunda DMN. It is Open Source ands freely usable.
-At the moment a wrapper class is created and tested to use the Camunda DMN lib as Talend component.
-Additional goal in the implementation is to take care misspelling of variables are detected and do not lead to simply null values.
+# Talend component tCamundaDMN
 
-## Processing
-The processing is quite simple.
-The component expects and input flow containing all input variables from the decision and an output flow containing all output variables of the decision.
-You can configure in the component which column will be used for the output.
+Evaluates DMN decisions for every row of a flow inside a Talend job, with the Camunda DMN engine. The decision comes from a `.dmn` file or from a resource within a jar; no Camunda server is needed. Every result of the decision becomes one output row, converted into the types of the output columns.
 
-The component tries to feed the expected input variables of the decision with the incoming flow columns. 
-The component does not check if all input variables of the decision have a corresponding incoming column, because this check fails for decisions which depend on other decisions within one DRG. A missing column simply means the variable is not set; how the decision handles this depends on its expressions. 
-The component also checks if the expected output can be matched with the output of the decision definition. If a expected output column cannot be matched with a output variable of the decision, the component will fail with a meaningful error message. 
+![Example job](doc/tCamundaDMN_2_tests_scenario.png)
 
-Variables not used for for the output are simply untouched by the component.
+## Documentation
 
-To define the decision you can choose a file (xml file with dmn-extension) or you can take the decision from a resource e.g. if you have the decision within a jar file.
-You need to know the final decision table id and set this id in the setting decision-key.
-![Here an simple example job](https://github.com/jlolling/talendcomp_tCamundaDMN/blob/master/doc/tCamundaDMN_2_tests_scenario.png)
+- [tCamundaDMN](doc/tCamundaDMN.md): settings, preparing the decision in the Camunda Modeler, input and output columns, type conversion, caching, return values, scenarios, troubleshooting
+- [Presentation about the component (PDF)](doc/tug_dmn.pdf)
 
-## Options
-* **Cache parsed decision** (new in 1.6): keeps the parsed decision in a JVM wide cache and reuses it, e.g. if the component runs within an iteration. Default: off.
-* **Cache results**: keeps the decision results per combination of input values and reuses them for following rows with the same input values. The cache holds at most 10000 results, the least recently used are removed first.
-* **Provide an output record anyway also if the decision has no results**: takes care every incoming record leads to at least one outgoing record. The output columns are null in this case.
+## Compatibility
+
+The component works with Talend Studio and with [Talaxie](https://talaxie.github.io/), the open source alternative to Talend Studio.
+Since version 1.7 it needs a Studio and job runtime with Java 17 (Talend 8 or Talaxie).
+
+## Build and tests
+
+```bash
+mvn clean install       # test, assemble the component into target/components
+```
+
+- `TestDMNEngine`, `TestDmnRunner`, `TestDmnRunnerLiteral`: evaluation of decisions.
+- `TestTypeUtil`: conversion of the results.
+- `TestTemplates`: translates and compiles the javajet templates and generates them with the default settings ([mock-talend-javajet](https://github.com/jlolling/mock-talend-javajet)).
+- `TestTemplatesGenerated`: generates the job code from the real templates, compiles and runs it.
 
 ## Release notes
+
+### 1.7
+* Java 17 is now required.
+* **Changed behaviour:** numbers in String columns are no longer formatted with thousands separators and rounded to 3 decimals (`12345.6789` instead of `12,345.679`).
+* **Changed behaviour:** texts which are not a number (e.g. `abc`, `12abc` or `1,5`) now cause an error in numeric columns instead of null or a wrong number.
+* **Changed behaviour:** dates are parsed strictly. `25/12/2024` is no longer read as month 25, a two-digit year no longer leads to the year 24, and the pattern of one column no longer influences other columns. The time of `2024-12-25T10:15:30` is no longer lost, and `2024-12-25 12:30` is read as hours and minutes instead of minutes and seconds.
+* **Changed behaviour:** the time zone in date texts like `2024-12-25T10:15:30Z` is respected, formerly it was ignored.
+* **Changed behaviour:** numbers out of the range of an Integer, Long, Short or Byte column now cause an error instead of a wrong number.
+* **Changed behaviour:** the output columns are now also checked for decisions with a literal expression.
+* Bug fix: results of the FEEL function `date(...)` can be used for Date columns.
+* Bug fix: the text `t` is converted to true for Boolean columns.
+* Bug fix: double values are converted to BigDecimal without binary rounding noise (`0.1` instead of `0.1000000000000000055...`).
+* Bug fix: decisions without any input column can be evaluated.
+* Output columns of the types Byte, Character and Object are supported.
+* *Cache parsed decision*: a changed DMN file is detected and parsed again.
+* Return value `ERROR_MESSAGE` is available in the Studio and is now also set if the decision cannot be loaded.
 
 ### 1.6
 * Camunda DMN engine updated from 7.15.0 to 7.24.0. Java 11 is now required.

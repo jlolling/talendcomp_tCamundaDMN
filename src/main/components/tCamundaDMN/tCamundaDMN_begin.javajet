@@ -53,24 +53,24 @@
 	de.jlo.talendcomp.camunda.dmn.DmnRunner <%=cid%> = new de.jlo.talendcomp.camunda.dmn.DmnRunner();
 	String decisionKey_<%=cid%> = <%=decisionKey%>;
 	<%=cid%>.setUseCachedDecision(<%=cacheDecision%>);
+	try {
 <% if ("RESOURCE".equals(dmnSource)) { %>
-	<%=cid%>.loadDmnFromResource(decisionKey_<%=cid%>, <%=resourceName%>);		
+		<%=cid%>.loadDmnFromResource(decisionKey_<%=cid%>, <%=resourceName%>);		
 <% } else if ("FILE".equals(dmnSource)) { %>
-	<%=cid%>.loadDmnFromFile(decisionKey_<%=cid%>, <%=filePath%>);
+		<%=cid%>.loadDmnFromFile(decisionKey_<%=cid%>, <%=filePath%>);
 <% } %>
-	// check io variables		
+		// check io variables		
 <%	for (int i = 0; i < listColumns.size(); i++) {
 		IMetadataColumn mc = listColumns.get(i);
 		Map<String, String> config = configList.get(i);
 		String name = mc.getLabel();
 		boolean useAsOutput = "true".equals(config.get("USE_AS_OUTPUT"));
 		if (useAsOutput) { %>
-	<%=cid%>.addExpectedOutputVariable("<%=name%>");
+		<%=cid%>.addExpectedOutputVariable("<%=name%>");
 <%		} else { %>
-	<%=cid%>.addAvailableInputVariable("<%=name%>");
+		<%=cid%>.addAvailableInputVariable("<%=name%>");
 <%		} %>
 <%	} %>
-	try {
 		// commented out because it fails in case of multiple decisions in one DRG <%=cid%>.validateInputVariables();
 		<%=cid%>.validateOutputVariables();
 	} catch (Exception e) {

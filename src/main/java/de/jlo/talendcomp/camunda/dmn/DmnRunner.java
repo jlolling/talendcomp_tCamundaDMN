@@ -22,6 +22,8 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.text.ParseException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -36,12 +38,19 @@ import org.camunda.bpm.dmn.engine.DmnDecisionResult;
 import org.camunda.bpm.dmn.engine.DmnDecisionResultEntries;
 import org.camunda.bpm.dmn.engine.DmnEngine;
 import org.camunda.bpm.dmn.engine.DmnEngineConfiguration;
+import org.camunda.bpm.dmn.engine.impl.DefaultDmnEngineConfiguration;
+import org.camunda.bpm.dmn.engine.impl.DmnDecisionLiteralExpressionImpl;
 import org.camunda.bpm.dmn.engine.impl.DmnDecisionTableImpl;
 import org.camunda.bpm.dmn.engine.impl.DmnDecisionTableInputImpl;
 import org.camunda.bpm.dmn.engine.impl.DmnDecisionTableOutputImpl;
 import org.camunda.bpm.dmn.engine.impl.DmnExpressionImpl;
+import org.camunda.bpm.dmn.engine.impl.DmnVariableImpl;
+import org.camunda.bpm.dmn.engine.impl.spi.type.DmnDataTypeTransformer;
+import org.camunda.bpm.dmn.engine.impl.type.DateDataTypeTransformer;
+import org.camunda.bpm.dmn.engine.impl.type.DefaultDataTypeTransformerRegistry;
 import org.camunda.bpm.engine.variable.VariableMap;
 import org.camunda.bpm.engine.variable.Variables;
+import org.camunda.bpm.engine.variable.value.TypedValue;
 
 /**
  * Utility to run DMN decisions inside Talend
@@ -55,9 +64,9 @@ public class DmnRunner {
 	private DmnDecisionResult resultset = null;
 	private DmnDecisionResultEntries oneResult = null;
 	private boolean useCachedDecision = false;
-	private static Map<String, DmnDecision> decisionMap = new ConcurrentHashMap<>();
+	private static Map<String, CachedDecision> decisionMap = new ConcurrentHashMap<>();
 	private List<DmnDecisionTableInputImpl> listDecisionTableInputs = null;
-	private List<DmnDecisionTableOutputImpl> listDecisionTableOutputs = null;
+	private List<String> listDecisionOutputNames = null;
 	private List<String> listTalendIncomingColumns = new ArrayList<>();
 	private List<String> listTalendOutgoingColumns = new ArrayList<>();
 	private boolean provideOneRecordIfNoDecsionResult = false;
@@ -74,8 +83,58 @@ public class DmnRunner {
 		}
 	};
 	
+	/**
+	 * a parsed decision together with the state of its source
+	 */
+	private static class CachedDecision {
+		
+		private final DmnDecision decision;
+		private final String sourceState;
+		
+		private CachedDecision(DmnDecision decision, String sourceState) {
+			this.decision = decision;
+			this.sourceState = sourceState;
+		}
+		
+	}
+	
+	/**
+	 * The date type of Camunda does not accept LocalDate, but this is what the FEEL function date(...) provides.
+	 * The own registry avoids changing the default registry, because this one is static.
+	 */
+	private static class LocalDateTypeTransformerRegistry extends DefaultDataTypeTransformerRegistry {
+		
+		private final DmnDataTypeTransformer dateTransformer = new DateDataTypeTransformer() {
+			@Override
+			public TypedValue transform(Object value) throws IllegalArgumentException {
+				if (value instanceof LocalDate) {
+					value = ((LocalDate) value).atStartOfDay();
+				} else if (value instanceof String && GenericDateUtil.hasTimeZone((String) value)) {
+					// Camunda ignores the time zone in texts
+					try {
+						value = GenericDateUtil.parseDate((String) value);
+					} catch (ParseException e) {
+						throw new IllegalArgumentException(e.getMessage(), e);
+					}
+				}
+				return super.transform(value);
+			}
+		};
+		
+		@Override
+		public DmnDataTypeTransformer getTransformer(String typeName) {
+			if ("date".equals(typeName)) {
+				return dateTransformer;
+			}
+			return super.getTransformer(typeName);
+		}
+		
+	}
+	
 	public DmnRunner() {
-		dmnEngine = DmnEngineConfiguration.createDefaultDmnEngineConfiguration().buildEngine();
+		DefaultDmnEngineConfiguration config = (DefaultDmnEngineConfiguration) DmnEngineConfiguration.createDefaultDmnEngineConfiguration();
+		config.getTransformer().setDataTypeTransformerRegistry(new LocalDateTypeTransformerRegistry());
+		dmnEngine = config.buildEngine();
 	}
 	
 	/**
@@ -92,7 +151,7 @@ public class DmnRunner {
 			throw new IllegalArgumentException("resourceName cannot be null or empty");
 		}
 		String decisionCacheKey = "resource:" + resourceName+"#"+decisionKey;
-		decision = useCachedDecision ? decisionMap.get(decisionCacheKey) : null;
+		decision = getCachedDecision(decisionCacheKey, "");
 		if (decision != null) {
 			inspectDecisionIO();
 		}
@@ -106,7 +165,7 @@ public class DmnRunner {
 			} catch (Exception e) {
 				throw new Exception("Load decision from resource: " + resourceName + " failed: " + e.getMessage(), e);
 			}
-			loadDecision(in, decisionKey, decisionCacheKey);
+			loadDecision(in, decisionKey, decisionCacheKey, "");
 		}
 	}
 
@@ -124,7 +183,10 @@ public class DmnRunner {
 			throw new IllegalArgumentException("path cannot be null or empty");
 		}
 		String decisionCacheKey = "file:" + path+"#"+decisionKey;
-		decision = useCachedDecision ? decisionMap.get(decisionCacheKey) : null;
+		// a changed file must be parsed again
+		File file = new File(path);
+		String sourceState = file.lastModified() + "/" + file.length();
+		decision = getCachedDecision(decisionCacheKey, sourceState);
 		if (decision != null) {
 			inspectDecisionIO();
 		}
@@ -142,15 +204,25 @@ public class DmnRunner {
 			} catch (Exception e) {
 				throw new Exception("Load decision file: " + path + " failed: " + e.getMessage(), e);
 			}
-			loadDecision(in, decisionKey, decisionCacheKey);
+			loadDecision(in, decisionKey, decisionCacheKey, sourceState);
 		}
 	}
 	
-	private void loadDecision(InputStream in, String decisionKey, String decisionCacheKey) throws Exception {
+	private DmnDecision getCachedDecision(String decisionCacheKey, String sourceState) {
+		if (useCachedDecision) {
+			CachedDecision cached = decisionMap.get(decisionCacheKey);
+			if (cached != null && cached.sourceState.equals(sourceState)) {
+				return cached.decision;
+			}
+		}
+		return null;
+	}
+	
+	private void loadDecision(InputStream in, String decisionKey, String decisionCacheKey, String sourceState) throws Exception {
 		try {
 			decision = dmnEngine.parseDecision(decisionKey, in);
 			if (useCachedDecision) {
-				decisionMap.put(decisionCacheKey, decision);
+				decisionMap.put(decisionCacheKey, new CachedDecision(decision, sourceState));
 			}
 			inspectDecisionIO();
 		} catch (Exception e) {
@@ -168,11 +240,22 @@ public class DmnRunner {
 		if (decision == null) {
 			throw new IllegalStateException("Decision not loaded");
 		}
+		listDecisionTableInputs = null;
+		listDecisionOutputNames = null;
 		DmnDecisionLogic l = decision.getDecisionLogic();
 		if (l instanceof DmnDecisionTableImpl) {
 			DmnDecisionTableImpl dti = (DmnDecisionTableImpl) l;
 			listDecisionTableInputs = dti.getInputs();
-			listDecisionTableOutputs = dti.getOutputs();
+			listDecisionOutputNames = new ArrayList<>();
+			for (DmnDecisionTableOutputImpl output : dti.getOutputs()) {
+				listDecisionOutputNames.add(output.getOutputName());
+			}
+		} else if (l instanceof DmnDecisionLiteralExpressionImpl) {
+			DmnVariableImpl variable = ((DmnDecisionLiteralExpressionImpl) l).getVariable();
+			if (variable != null) {
+				listDecisionOutputNames = new ArrayList<>();
+				listDecisionOutputNames.add(variable.getName());
+			}
 		}
 	}
 	
@@ -268,17 +351,10 @@ public class DmnRunner {
 		if (listTalendOutgoingColumns == null) {
 			throw new Exception("No Talend schema variables as output are set!");
 		}
-		if (listDecisionTableOutputs != null) {
+		if (listDecisionOutputNames != null) {
 			StringBuilder sb = new StringBuilder();
 			for (String name : listTalendOutgoingColumns) {
-				boolean exists = false;
-				for (DmnDecisionTableOutputImpl output : listDecisionTableOutputs) {
-					String key = output.getOutputName();
-					if (name.equals(key)) {
-						exists = true;
-					}
-				}
-				if (exists == false) {
+				if (listDecisionOutputNames.contains(name) == false) {
 					if (sb.length() > 0) {
 						sb.append("\n");
 					}
@@ -316,6 +392,10 @@ public class DmnRunner {
 	 * @throws Exception
 	 */
 	public void evaluate() throws Exception {
+		if (variables == null) {
+			// decision without any input column, the engine does not accept null
+			variables = Variables.createVariables();
+		}
 		Map<String, Object> inputKey = null;
 		if (cacheResults) {
 			inputKey = getValueKeyForCurrentVariables();
@@ -434,6 +514,20 @@ public class DmnRunner {
 	public Short getOutputValueAsShort(String outgoingSchemaColumn, boolean nullable) throws Exception {
 		Object value = getOutputValue(outgoingSchemaColumn, nullable);
 		return typeUtil.convertToShort(value, null);
+	}
+
+	public Byte getOutputValueAsByte(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		Object value = getOutputValue(outgoingSchemaColumn, nullable);
+		return typeUtil.convertToByte(value, null);
+	}
+
+	public Character getOutputValueAsCharacter(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		Object value = getOutputValue(outgoingSchemaColumn, nullable);
+		return typeUtil.convertToChar(value, null);
+	}
+
+	public Object getOutputValueAsObject(String outgoingSchemaColumn, boolean nullable) throws Exception {
+		return getOutputValue(outgoingSchemaColumn, nullable);
 	}
 
 	/**
