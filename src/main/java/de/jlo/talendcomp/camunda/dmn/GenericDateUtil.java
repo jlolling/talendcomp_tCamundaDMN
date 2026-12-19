@@ -124,6 +124,7 @@ public class GenericDateUtil {
 		
 		private List<String> datePatternList = null;
 		private List<String> timePatternList = null;
+		private List<String> dateTimePatternList = null; // time part following a date
 		
 		private static final int SECONDS_PER_MINUTE = 60;
 		private static final int MINUTES_PER_HOUR = 60;
@@ -184,6 +185,14 @@ public class GenericDateUtil {
 			timePatternList.add(" mm:ss");
 			timePatternList.add(" HHmmss");
 			timePatternList.add(" mmss");
+			// after a date 12:30 means hours and minutes, only a duration can be minutes and seconds
+			dateTimePatternList = new ArrayList<String>(timePatternList);
+			dateTimePatternList.remove(" mm:ss");
+			dateTimePatternList.remove(" mmss");
+			dateTimePatternList.add("'T'HH:mm");
+			dateTimePatternList.add(" hh:mm aaa");
+			dateTimePatternList.add(" HH:mm");
+			dateTimePatternList.add(" HHmm");
 		}
 		
 		private Date parseDate(String text, Locale locale, String ... userPattern) throws ParseException {
@@ -215,9 +224,9 @@ public class GenericDateUtil {
 							}
 							// if we continue here the pattern fits
 							// now we know the date is correct, lets try the time part:
-							if (text.length() - pattern.length() >= 6) {
+							if (text.length() - pattern.length() >= 5) {
 								// there is more in the text than only the date
-								for (String timepattern : timePatternList) {
+								for (String timepattern : dateTimePatternList) {
 									String dateTimePattern = pattern + timepattern;
 									sdf.applyPattern(dateTimePattern);
 									try {

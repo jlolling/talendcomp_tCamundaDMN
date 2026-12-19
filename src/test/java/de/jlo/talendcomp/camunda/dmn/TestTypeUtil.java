@@ -93,6 +93,34 @@ public class TestTypeUtil {
 	}
 
 	@Test
+	public void testStringToDateWithoutSeconds() throws Exception {
+		assertEquals("2024-12-25 12:30:00", parseDate("2024-12-25 12:30", null));
+		assertEquals("2024-12-25 09:30:00", parseDate("2024-12-25 9:30", null));
+		assertEquals("2024-12-25 12:30:00", parseDate("2024-12-25T12:30", null));
+		assertEquals("2024-12-25 12:30:00", parseDate("25.12.2024 12:30", "dd.MM.yyyy"));
+		assertEquals("2024-12-25 12:30:00", parseDate("2024-12-25 1230", null));
+		assertEquals("2024-12-25 12:30:45", parseDate("2024-12-25 123045", null));
+		assertEquals("2024-12-25 14:30:00", parseDate("2024-12-25 02:30 PM", null));
+		// a duration is still minutes and seconds
+		assertEquals(750000L, GenericDateUtil.parseDuration("12:30").getTime());
+	}
+
+	@Test
+	public void testOutOfRangeFails() throws Exception {
+		assertEquals(Integer.valueOf(Integer.MAX_VALUE), util.convertToInteger("2147483647", null));
+		assertEquals(Integer.valueOf(Integer.MIN_VALUE), util.convertToInteger(-2147483648L, null));
+		assertEquals(Long.valueOf(Long.MAX_VALUE), util.convertToLong("9223372036854775807", null));
+		assertEquals(Integer.valueOf(12), util.convertToInteger(12.7d, null));
+		for (Object value : new Object[] {"99999999999", 2147483648L, -2147483649L, 1e10d, Double.NaN, Double.POSITIVE_INFINITY}) {
+			assertThrows(String.valueOf(value), Exception.class, () -> util.convertToInteger(value, null));
+		}
+		assertThrows(Exception.class, () -> util.convertToLong("9223372036854775808", null));
+		assertThrows(Exception.class, () -> util.convertToLong(1e19d, null));
+		assertThrows(Exception.class, () -> util.convertToShort(32768, null));
+		assertThrows(Exception.class, () -> util.convertToByte(128, null));
+	}
+
+	@Test
 	public void testPatternDoesNotInfluenceOtherColumns() throws Exception {
 		assertEquals("2024-05-04 00:00:00", parseDate("04/05/2024", "dd/MM/yyyy"));
 		assertEquals("2024-04-05 00:00:00", parseDate("04/05/2024", null));

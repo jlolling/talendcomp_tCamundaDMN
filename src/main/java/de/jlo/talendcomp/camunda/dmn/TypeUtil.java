@@ -79,6 +79,24 @@ public final class TypeUtil {
 	}
 	
 	/**
+	 * Takes care a number fits into the integer type, otherwise it would be silently changed into another number.
+	 * Decimals are allowed, they will be cut off.
+	 */
+	private Number checkRange(Number value, long min, long max, String typeName) throws Exception {
+		BigDecimal number = null;
+		try {
+			number = new BigDecimal(value.toString());
+		} catch (NumberFormatException e) {
+			throw new Exception("Cannot convert: " + value + " into " + typeName, e); // NaN or Infinity
+		}
+		if (number.compareTo(BigDecimal.valueOf(min).subtract(BigDecimal.ONE)) <= 0 
+				|| number.compareTo(BigDecimal.valueOf(max).add(BigDecimal.ONE)) >= 0) {
+			throw new Exception("Cannot convert: " + value + " into " + typeName + ", the value is out of range");
+		}
+		return value;
+	}
+	
+	/**
 	 * Without a locale the number is formatted as plain number: dot as decimal separator,
 	 * no thousands separators, not rounded and without trailing zeros
 	 */
@@ -274,10 +292,10 @@ public final class TypeUtil {
 			if (valueStr.isEmpty()) {
 				return null;
 			}
-			return parseNumber(valueStr, locale).byteValue();
+			return checkRange(parseNumber(valueStr, locale), Byte.MIN_VALUE, Byte.MAX_VALUE, "Byte").byteValue();
 		} else if (value instanceof Number) {
 			Number valueNum = (Number) value;
-			return valueNum.byteValue();
+			return checkRange(valueNum, Byte.MIN_VALUE, Byte.MAX_VALUE, "Byte").byteValue();
 		} else if (value != null) {
 			throw new Exception("Cannot convert: " + value + " of type: " + value.getClass().getName() + " into Byte");
 		} else {
@@ -308,10 +326,10 @@ public final class TypeUtil {
 			if (valueStr.isEmpty()) {
 				return null;
 			}
-			return parseNumber(valueStr, locale).intValue();
+			return checkRange(parseNumber(valueStr, locale), Integer.MIN_VALUE, Integer.MAX_VALUE, "Integer").intValue();
 		} else if (value instanceof Number) {
 			Number valueNum = (Number) value;
-			return valueNum.intValue();
+			return checkRange(valueNum, Integer.MIN_VALUE, Integer.MAX_VALUE, "Integer").intValue();
 		} else if (value != null) {
 			throw new Exception("Cannot convert: " + value + " of type: " + value.getClass().getName() + " into Integer");
 		} else {
@@ -325,10 +343,10 @@ public final class TypeUtil {
 			if (valueStr.isEmpty()) {
 				return null;
 			}
-			return parseNumber(valueStr, locale).shortValue();
+			return checkRange(parseNumber(valueStr, locale), Short.MIN_VALUE, Short.MAX_VALUE, "Short").shortValue();
 		} else if (value instanceof Number) {
 			Number valueNum = (Number) value;
-			return valueNum.shortValue();
+			return checkRange(valueNum, Short.MIN_VALUE, Short.MAX_VALUE, "Short").shortValue();
 		} else if (value != null) {
 			throw new Exception("Cannot convert: " + value + " of type: " + value.getClass().getName() + " into Short");
 		} else {
@@ -359,10 +377,10 @@ public final class TypeUtil {
 			if (valueStr.isEmpty()) {
 				return null;
 			}
-			return parseNumber(valueStr, locale).longValue();
+			return checkRange(parseNumber(valueStr, locale), Long.MIN_VALUE, Long.MAX_VALUE, "Long").longValue();
 		} else if (value instanceof Number) {
 			Number valueNum = (Number) value;
-			return valueNum.longValue();
+			return checkRange(valueNum, Long.MIN_VALUE, Long.MAX_VALUE, "Long").longValue();
 		} else if (value != null) {
 			throw new Exception("Cannot convert: " + value + " of type: " + value.getClass().getName() + " into Long");
 		} else {

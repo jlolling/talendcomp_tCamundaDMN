@@ -27,6 +27,7 @@ You need to know the final decision table id and set this id in the setting deci
 The results of the decision are converted into the type of the output column:
 * **Number into String**: plain number with a dot as decimal separator, without thousands separators and not rounded, e.g. `12345.6789`.
 * **String into number**: the whole text must be a number with a dot as decimal separator (commas only as thousands separators). Otherwise the component fails.
+* **Number into Integer, Long, Short, Byte**: decimals are cut off. The component fails if the value is out of the range of the type.
 * **String into Date**: first the pattern of the column is used, then a list of common patterns. Impossible dates (e.g. month 25) are not accepted.
 * **FEEL date / date and time into Date**: values without time zone are taken in the time zone of the job.
 
@@ -36,7 +37,8 @@ The results of the decision are converted into the type of the output column:
 * Java 17 is now required.
 * **Changed behaviour:** numbers in String columns are no longer formatted with thousands separators and rounded to 3 decimals (`12345.6789` instead of `12,345.679`).
 * **Changed behaviour:** texts which are not a number (e.g. `abc`, `12abc` or `1,5`) now cause an error in numeric columns instead of null or a wrong number.
-* **Changed behaviour:** dates are parsed strictly. `25/12/2024` is no longer read as month 25, a two-digit year no longer leads to the year 24, and the pattern of one column no longer influences other columns. The time of `2024-12-25T10:15:30` is no longer lost.
+* **Changed behaviour:** dates are parsed strictly. `25/12/2024` is no longer read as month 25, a two-digit year no longer leads to the year 24, and the pattern of one column no longer influences other columns. The time of `2024-12-25T10:15:30` is no longer lost, and `2024-12-25 12:30` is read as hours and minutes instead of minutes and seconds.
+* **Changed behaviour:** numbers out of the range of an Integer, Long, Short or Byte column now cause an error instead of a wrong number.
 * **Changed behaviour:** the output columns are now also checked for decisions with a literal expression.
 * Bug fix: results of the FEEL function `date(...)` can be used for Date columns.
 * Bug fix: the text `t` is converted to true for Boolean columns.
