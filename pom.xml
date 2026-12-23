@@ -7,6 +7,13 @@
 	<version>1.7</version>
 	<name>Camunda DMN component</name>
 
+	<licenses>
+		<license>
+			<name>The Apache Software License, Version 2.0</name>
+			<url>http://www.apache.org/licenses/LICENSE-2.0.txt</url>
+		</license>
+	</licenses>
+
 	<dependencyManagement>
 		<dependencies>
 			<!-- feel-engine 1.19.3 from the Camunda 7.24.0 BOM rebuilds its root context for every evaluation and is very slow,
